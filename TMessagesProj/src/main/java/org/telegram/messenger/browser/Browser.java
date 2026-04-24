@@ -10,6 +10,8 @@ package org.telegram.messenger.browser;
 
 import android.app.Activity;
 import android.app.PendingIntent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -18,6 +20,7 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.widget.Toast;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
@@ -244,8 +247,82 @@ public class Browser {
         openUrl(context, uri, allowCustom, tryTelegraph, false, inCaseLoading);
     }
 
+    // When true, the next invocation of openUrl bypasses the safe-link confirmation
+    // dialog (e.g. when the user has already confirmed).
+    private static final ThreadLocal<Boolean> skipLinkConfirmation = new ThreadLocal<>();
+
+    private static boolean shouldConfirmExternalLink(Uri uri) {
+        if (uri == null) {
+            return false;
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null) {
+            return false;
+        }
+        scheme = scheme.toLowerCase();
+        if (!"http".equals(scheme) && !"https".equals(scheme)) {
+            return false;
+        }
+        String host = AndroidUtilities.getHostAuthority(uri);
+        host = host != null ? host.toLowerCase() : "";
+        if (host.isEmpty()) {
+            return false;
+        }
+        // Whitelist Telegram-owned hosts — those are internal and must not trigger a prompt.
+        if (host.equals("t.me") || host.endsWith(".t.me") ||
+            host.equals("telegram.me") || host.endsWith(".telegram.me") ||
+            host.equals("telegram.org") || host.endsWith(".telegram.org") ||
+            host.equals("telegram.dog") || host.endsWith(".telegram.dog") ||
+            host.equals("telesco.pe") || host.endsWith(".telesco.pe") ||
+            host.equals("telegra.ph") || host.endsWith(".telegra.ph") ||
+            host.equals("graph.org") || host.endsWith(".graph.org") ||
+            host.equals("fragment.com") || host.endsWith(".fragment.com")) {
+            return false;
+        }
+        return true;
+    }
+
+    private static void showLinkConfirmationDialog(final Context context, final Uri uri, final boolean allowCustom, final boolean tryTelegraph, final boolean forceNotInternalForApps, final Progress inCaseLoading) {
+        final String urlString = uri.toString();
+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
+        builder.setTitle(LocaleController.getString("OpenUrlTitle", R.string.OpenUrlTitle));
+        builder.setMessage(LocaleController.formatString("OpenUrlAlert2", R.string.OpenUrlAlert2, urlString));
+        builder.setPositiveButton(LocaleController.getString("Open", R.string.Open), (dialog, which) -> {
+            skipLinkConfirmation.set(Boolean.TRUE);
+            try {
+                openUrl(context, uri, allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading);
+            } finally {
+                skipLinkConfirmation.remove();
+            }
+        });
+        builder.setNeutralButton(LocaleController.getString("Copy", R.string.Copy), (dialog, which) -> {
+            try {
+                ClipboardManager clipboard = (ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("label", urlString));
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, LocaleController.getString("LinkCopied", R.string.LinkCopied), Toast.LENGTH_SHORT).show();
+                    }
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+        builder.setNegativeButton(LocaleController.getString("Close", R.string.Close), (dialog, which) -> dialog.dismiss());
+        try {
+            builder.show();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     public static void openUrl(final Context context, Uri uri, final boolean allowCustom, boolean tryTelegraph, boolean forceNotInternalForApps, Progress inCaseLoading) {
         if (context == null || uri == null) {
+            return;
+        }
+        Boolean skip = skipLinkConfirmation.get();
+        if ((skip == null || !skip) && shouldConfirmExternalLink(uri)) {
+            showLinkConfirmationDialog(context, uri, allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading);
             return;
         }
         final int currentAccount = UserConfig.selectedAccount;
