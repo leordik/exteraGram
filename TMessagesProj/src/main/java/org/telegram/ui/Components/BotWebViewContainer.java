@@ -487,6 +487,7 @@ public class BotWebViewContainer extends FrameLayout implements NotificationCent
                     .setTitle(LocaleController.getString(R.string.OpenUrlTitle))
                     .setMessage(LocaleController.formatString(R.string.OpenUrlAlert2, uri.toString()))
                     .setPositiveButton(LocaleController.getString(R.string.Open), (dialog, which) -> Browser.openUrl(getContext(), uri, true, tryInstantView))
+                    .setNeutralButton(LocaleController.getString(R.string.Copy), (dialog, which) -> Browser.copyLinkToClipboard(getContext(), uri))
                     .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                     .setOnDismissListener(dialog -> isRequestingPageOpen = false)
                     .show();

@@ -44,6 +44,7 @@ import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.LaunchActivity;
 
 import java.lang.ref.WeakReference;
@@ -248,6 +249,63 @@ public class Browser {
         if (context == null || uri == null) {
             return;
         }
+        if (shouldConfirmBeforeOpen(uri)) {
+            final Uri finalUri = uri;
+            final boolean finalAllowCustom = allowCustom;
+            final boolean finalTryTelegraph = tryTelegraph;
+            final boolean finalForceNotInternalForApps = forceNotInternalForApps;
+            final Progress finalInCaseLoading = inCaseLoading;
+            showOpenLinkConfirmation(context, uri, () -> openUrlInternal(context, finalUri, finalAllowCustom, finalTryTelegraph, finalForceNotInternalForApps, finalInCaseLoading));
+            return;
+        }
+        openUrlInternal(context, uri, allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading);
+    }
+
+    public static boolean shouldConfirmBeforeOpen(Uri uri) {
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        if (scheme == null) return false;
+        scheme = scheme.toLowerCase();
+        if ("mailto".equals(scheme) || "tel".equals(scheme) || "sms".equals(scheme)) return false;
+        if ("tg".equals(scheme) || "ton".equals(scheme)) return false;
+        if (urlMustNotHaveConfirmation(uri.toString())) return false;
+        return true;
+    }
+
+    public static void showOpenLinkConfirmation(Context context, Uri uri, Runnable onConfirm) {
+        if (context == null || uri == null) {
+            if (onConfirm != null) onConfirm.run();
+            return;
+        }
+        try {
+            new AlertDialog.Builder(context)
+                .setTitle(LocaleController.getString(R.string.OpenUrlTitle))
+                .setMessage(LocaleController.formatString(R.string.OpenUrlAlert2, uri.toString()))
+                .setPositiveButton(LocaleController.getString(R.string.Open), (d, w) -> {
+                    if (onConfirm != null) onConfirm.run();
+                })
+                .setNeutralButton(LocaleController.getString(R.string.Copy), (d, w) -> copyLinkToClipboard(context, uri))
+                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                .show();
+        } catch (Exception e) {
+            FileLog.e(e);
+            if (onConfirm != null) onConfirm.run();
+        }
+    }
+
+    public static void copyLinkToClipboard(Context context, Uri uri) {
+        if (uri == null) return;
+        if (AndroidUtilities.addToClipboard(uri.toString())) {
+            try {
+                BulletinFactory.global().createCopyLinkBulletin().show();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private static void openUrlInternal(final Context context, Uri uri, final boolean allowCustom, boolean tryTelegraph, boolean forceNotInternalForApps, Progress inCaseLoading) {
+        if (context == null || uri == null) {
+            return;
+        }
         final int currentAccount = UserConfig.selectedAccount;
         boolean[] forceBrowser = new boolean[]{false};
         boolean internalUri = isInternalUri(uri, forceBrowser);
@@ -281,7 +339,7 @@ public class Browser {
                             }
                         }
                         if (!ok) {
-                            openUrl(context, finalUri, allowCustom, false);
+                            openUrlInternal(context, finalUri, allowCustom, false, false, null);
                         }
                     }));
                     if (inCaseLoading != null) {
