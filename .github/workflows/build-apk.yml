@@ -64,7 +64,7 @@ jobs:
           fi
           cat > API_KEYS <<EOF
           APP_ID = $APP_ID
-          APP_HASH = $APP_HASH
+          APP_HASH = "$APP_HASH"
           MAPS_V2_API = AIzaSyDummyMapsKeyForFork000000000000
 
           SIGNING_KEY_PASSWORD = devinfork
