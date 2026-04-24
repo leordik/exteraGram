@@ -18,6 +18,7 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.widget.Toast;
 
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
@@ -251,6 +252,40 @@ public class Browser {
         final int currentAccount = UserConfig.selectedAccount;
         boolean[] forceBrowser = new boolean[]{false};
         boolean internalUri = isInternalUri(uri, forceBrowser);
+
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+        boolean isExternalUrl = ("http".equals(scheme) || "https".equals(scheme)) && !internalUri;
+        if (isExternalUrl && context instanceof Activity) {
+            showSafeLinkDialog((Activity) context, uri, allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading);
+            return;
+        }
+
+        openUrlInternal(context, uri, allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading);
+    }
+
+    private static void showSafeLinkDialog(Activity activity, Uri uri, boolean allowCustom, boolean tryTelegraph, boolean forceNotInternalForApps, Progress inCaseLoading) {
+        String url = uri.toString();
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+        builder.setTitle(LocaleController.getString("OpenUrlTitle", R.string.OpenUrlTitle));
+        builder.setMessage(LocaleController.formatString("OpenUrlAlert2", R.string.OpenUrlAlert2, url));
+        builder.setPositiveButton(LocaleController.getString("Open", R.string.Open), (dialog, which) -> {
+            openUrlInternal(activity, uri, allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading);
+        });
+        builder.setNeutralButton(LocaleController.getString("CopyLink", R.string.CopyLink), (dialog, which) -> {
+            AndroidUtilities.addToClipboard(url);
+            Toast.makeText(activity, LocaleController.getString("LinkCopied", R.string.LinkCopied), Toast.LENGTH_SHORT).show();
+        });
+        builder.setNegativeButton(LocaleController.getString("Close", R.string.Close), null);
+        builder.show();
+    }
+
+    private static void openUrlInternal(final Context context, Uri uri, final boolean allowCustom, boolean tryTelegraph, boolean forceNotInternalForApps, Progress inCaseLoading) {
+        if (context == null || uri == null) {
+            return;
+        }
+        final int currentAccount = UserConfig.selectedAccount;
+        boolean[] forceBrowser = new boolean[]{false};
+        boolean internalUri = isInternalUri(uri, forceBrowser);
         if (tryTelegraph) {
             try {
                 String host = AndroidUtilities.getHostAuthority(uri);
@@ -281,7 +316,7 @@ public class Browser {
                             }
                         }
                         if (!ok) {
-                            openUrl(context, finalUri, allowCustom, false);
+                            openUrlInternal(context, finalUri, allowCustom, false, false, null);
                         }
                     }));
                     if (inCaseLoading != null) {
